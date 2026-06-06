@@ -1,0 +1,116 @@
+1. On Bender, compare the execution time of a 1024 x 1024 square matrix multiplication compared to a 4096 x 256 and 256 x 4096 
+rectangular matrix multiply. All input matricies have 1M entries. Which is faster? Can you explain the observed behavior? 
+Tip: You may want to comment out the verify() function in main.cu when timing this question.
+
+The execution time for a 1024 x 1024 matrix was 0.004400. This was a square matrix.
+The execution time for a 4096 x 256 matrix was 0.04259.  This was a tall matrix.
+The execution time for a 256 x 4096 matrix 0.004148. This was a wide matrix. 
+
+The fastest matrix was the 256 x 4096 matrix. This matrix had the most phases. We calculate this by doing ceil(4096/16) which is 256 phases. 
+Each iteration in the for loop is one phase. So this means that this matrix had the most iterations. Despite that, it was still the fastest
+because the number of iterations per thread is less than the total number of threads/blocks launched. 
+It has less total output to write and fewer blocks to schedule and launch. 
+
+
+---------------------------------------------------------------------------------
+2. Let’s now vary the size of the thread blocks in your matrix multiplication implementation. 
+Reasonable thread block size can be 8x8, 16x16, or 32x32. Report the execution time for each. 
+Which tile size performed the fastest, which tile size performed the slowest? Why do you think that is?
+
+
+./sgemm-tiled 1024 1024 1024
+
+Tile Size = 8x8: 
+Launching kernel...0.031722 s - 2nd slowest
+
+Tile Size = 16x16:
+Launching kernel...0.004785 s - fastest
+
+Tile Size = 32x32:
+Launching kernel...0.049432 s - slowest
+
+The tile size that performed fastest was the 16x16 tile size. The slowest tile size was the 32x32 size. 
+16x16 was the fastest because the tiles are big enough to the point where we do not need to do many iterations.
+But they are also small enough that many blocks can fit on the GPU at the same time. We can pull the perfect amount of data from each matrix.
+We do not need to go back and forth with many iterations to read from the global memory. 
+
+8x8 also reads global memory too much. The small tiles means we must do more iterations. More iterations means we read global memory more.
+
+32x32 is the slowest because each block needs a lot of shared memory. The GPU does not have a lot of shared memory per SM.
+Shared memory is fast, but it is not large. The GPU can only have a small amount of blocks that can run at a time with a high tile size. 
+
+---------------------------------------------------------------------------------
+3. Conceptual Question: For a 64x64 square tiled matrix multiplication, how many times is each 
+element of the input matrices loaded from global memory? Assume 16x16 tiles.
+
+16x16 tiles on a 64x64 matrix. That leads to a 4 tiles that will get pulled. 
+Each element of M and N is loaded from global memory once per phase. In total there will be 4 phases.
+
+The formula also helps explain this. 
+64/16 = 4
+phase < ceil((float)k/TILE_SIZE)
+
+
+---------------------------------------------------------------------------------
+4. Conceptual Question: For a 64x64 square non-tiled matrix multiplication, how many times is each 
+element of the input matrices loaded from global memory?
+
+Without tiling, every thread will load its own data directly from global memory for each element in the dot product. 
+We are not reusing the data that is already loaded from global memory. 
+
+Each output C[i][j] requires reading all 64 elements of row i of M and column j of N. 
+
+Each element of M is reading all 64 threads in a row. The same is also true for N. 
+
+So that means the reduction in total memory access is 64 times.
+
+
+---------------------------------------------------------------------------------
+5. Conceptual Question: For a 64x64 square matrix multiplication, what is the reduction in total memory access 
+for the entire kernel between the titled and non-tiled implementation? Assume 16x16 tiles.
+
+The total memory accesses for M:
+Non-tiled: 64x64 elements x 64 loads each = 262,144 loads
+Tiled: 64x64 elements x 4 loads each = 16,384 loads
+
+(4 phases because only need 4 iterations to load the entire matrix using tiles, per the formula)
+
+The total memory accesses for N:
+Non-tiled: 64x64 elements x 64 loads each = 262,144 loads
+Tiled: 64x64 elements x 4 loads each = 16,384 loads
+
+Total memory accesses for M and N:
+Non-Tiled: 524,288 loads
+Tiled: 32,784 loads
+
+Reduction = 524,288-32784 = 491,520 fewer global memory accesses
+
+---------------------------------------------------------------------------------
+6. Conceptual Question: Which tile size resulted in the least number of accesses to global memory?
+ Which tile size resulted in the most number of accesses to global memory? What is the reasoning behind this observation?
+
+The tile size that resulted in the least number of accesses to global memory was 32x32. This was the least number of accesses to global memory because
+the tile size is so great, it loads a large amount of data on the matrix. In a 64x64 matrix for example, you would only need to do 2 iterations to load the data from global memory.
+
+The tile size that resulted in the most number of accesses to global memory was 8x8. This is the greatest number of accesses because the tile size is so small,
+there must be more iterations to take in the entire matrix. In a 64x64 matrix for example, you must do 8 iterations to load the matrix. This means more global memory loads which causes more slowdown.
+
+Large tiles reduce the number of phases, so each element is reused more within shared memory and fetched from global memory less. Smaller tiles, they must compensate by doing more iterations to load the data.
+
+---------------------------------------------------------------------------------
+Conceptual Question: For a 64x64 square matrix multiplication, how many operations (multiply and add) are performed in total?
+
+64 multiplications + 64 additions = 128 operations
+Total output elements = 64 x 64 = 4096
+
+Total multiply and add operations = 4096 * 128 = 524,288 operations
+
+---------------------------------------------------------------------------------
+Conceptual Question: Let’s assume we’re using an 8x8 tile for a tiled double-precision matrix multiplication. 
+How many bytes of shared memory would each thread block require?
+
+Tile Width = 8;
+each thread block uses 2*8*8*8 = 1024 bytes of shared memory
+
+2 tiles times the tile width times the height times the bytes = 1024 bytes of shared memory each thread block requires.
+

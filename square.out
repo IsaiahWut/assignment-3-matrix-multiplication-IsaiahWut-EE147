@@ -1,0 +1,9 @@
+
+Setting up the problem...0.001161 s
+    A: 128 x 128
+    B: 128 x 128
+    C: 128 x 128
+Allocating device variables...0.457843 s
+Copying data from host to device...0.000107 s
+Launching kernel...0.011272 s
+Copying data from device to host...0.000070 s
